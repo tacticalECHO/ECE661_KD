@@ -36,6 +36,7 @@ experiments/expA/
 ├── FLOPs.py                     # parameter and FLOP counts -> results/model_stats.csv
 ├── plot_results.py              # figures/*.pdf and *.png from the result CSVs
 ├── missing_confusion.py         # confusion matrices of the missing-digit students (needs checkpoints)
+├── bias_correction.py           # Hinton-style bias correction for the omitted digit (needs checkpoints)
 ├── results/                     # per-run training logs and summary tables (CSV)
 └── figures/                     # generated figures
 ```
@@ -218,6 +219,23 @@ over the seeds and writes:
 - `figures/confusion_missing1`: the row-normalized matrices, with the omitted digit's row
   outlined.
 
+`python bias_correction.py [--digit 1]` applies the bias correction of Hinton et al.
+(Section 3) to the same nine missing-digit students. No retraining is involved: a constant δ is
+added to the logit of the omitted digit, which is equivalent to raising that class's bias in the
+last layer.
+
+- δ is chosen per run on the complete 5,000-image validation split. The grid runs from 0 to 80
+  in steps of 0.25, and the δ with the highest overall validation accuracy is kept; ties go to
+  the smallest δ. This step uses validation images of the omitted digit, which training and
+  checkpoint selection never saw.
+- The test set is evaluated only at δ = 0 and at the selected δ. The script checks that the
+  δ = 0 result reproduces `summary.csv` exactly.
+- The CE students are a control. A bias shift alone can also make them predict the omitted
+  digit.
+- Outputs: `results/bias_correction.csv` (one row per run),
+  `results/bias_correction_sweep.csv` (validation metrics for every δ) and
+  `figures/bias_correction`.
+
 Error bars show the sample standard deviation over the three seeds, and dots show the
 individual seeds. The errors on the other nine digits are computed as
 `test_errors − round((1 − acc_1) × 1135)`, because the MNIST test set has 1,135 images of digit 1.
@@ -263,6 +281,15 @@ and 456. All numbers come from the summary tables above.
 | CE, student with p = 0.3 | 110.3 ± 19.5 |
 | CE, student with p = 0.5 | 110.7 ± 6.5 |
 
+**Bias correction for the omitted digit 1** (δ chosen on the full validation split; mean ± sd
+over three seeds).
+
+| | Selected δ | Test errors | Digit-1 test accuracy | Errors on the other 9 digits | Other digits predicted as 1 |
+|---|---|---|---|---|---|
+| CE | 29.1 ± 17.3 | 1247.7 → 451.0 ± 98.1 | 0.0% → 85.2 ± 6.6% | 112.7 → 282.7 ± 32.1 | 0 → 208.3 ± 33.7 |
+| KD, T = 4 | 5.0 ± 0.4 | 416.3 → 123.0 ± 31.8 | 69.8 → 97.6 ± 2.0% | 73.0 → 96.0 ± 26.5 | 1.0 → 28.0 ± 9.5 |
+| KD, T = 20 | 5.2 ± 1.1 | 467.0 → 123.0 ± 11.8 | 65.5 → 97.8 ± 0.3% | 75.0 → 97.7 ± 11.5 | 1.0 → 28.3 ± 12.7 |
+
 ## Notes and limitations
 
 - Only three seeds are used per configuration. The differences between T = 2, 4, 8 and 20 are
@@ -278,4 +305,10 @@ and 456. All numbers come from the summary tables above.
 - In the missing-digit experiment, model selection cannot see the omitted digit. This is
   intended, but it makes the digit-1 accuracy depend on which epoch happens to be selected,
   which explains the larger spread at T = 4.
-- We did not apply the bias correction for the omitted class described by Hinton et al.
+- The bias correction picks δ using validation images of the omitted digit. The corrected
+  numbers therefore show how much of the omitted class the student can recognize, not what a
+  student that has never seen any label of that class would achieve. Hinton et al. tuned the
+  bias on test performance; we tune it on the validation split instead.
+- After the correction, even the CE students recognize most 1s, because their logit for the
+  never-trained class is still relatively less negative on images of 1 than on other digits. However, they need a much larger
+  and less stable δ, and they mislabel far more of the other digits as 1.
