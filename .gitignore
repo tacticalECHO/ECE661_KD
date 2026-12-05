@@ -22,3 +22,7 @@ experiments/expC/local_only/
 # local batch runners (no directory prefix, so this still applies after moving to experiments/expA)
 run_remaining.py
 run_dropout.py
+
+# poster build scripts: kept locally, not published
+poster/build_poster.py
+poster/export.ps1
